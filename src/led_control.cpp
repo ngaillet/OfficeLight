@@ -92,6 +92,10 @@ void LedControl::setBrightness(uint8_t brightness) {
 
 void LedControl::setWhiteValue(uint8_t value) {
     state.whiteValue = clampWhite(value);
+    // Auto-switch to static mode if setting white while in rainbow mode
+    if (state.mode == LedMode::RAINBOW) {
+        state.mode = LedMode::STATIC;
+    }
     if (state.powerOn && state.mode == LedMode::STATIC) {
         updateStatic();
     }
@@ -99,6 +103,17 @@ void LedControl::setWhiteValue(uint8_t value) {
 
 void LedControl::setRgbColor(uint32_t color) {
     state.rgbColor = color;
+    // Auto-set white to 0 when a non-black RGB color is selected
+    uint8_t r = (color >> 16) & 0xFF;
+    uint8_t g = (color >> 8) & 0xFF;
+    uint8_t b = color & 0xFF;
+    if (r != 0 || g != 0 || b != 0) {
+        state.whiteValue = 0;
+    }
+    // Auto-switch to static mode if setting RGB color while in rainbow mode
+    if (state.mode == LedMode::RAINBOW) {
+        state.mode = LedMode::STATIC;
+    }
     if (state.powerOn && state.mode == LedMode::STATIC) {
         updateStatic();
     }
@@ -106,6 +121,14 @@ void LedControl::setRgbColor(uint32_t color) {
 
 void LedControl::setRgbColor(uint8_t r, uint8_t g, uint8_t b) {
     state.rgbColor = ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+    // Auto-set white to 0 when a non-black RGB color is selected
+    if (r != 0 || g != 0 || b != 0) {
+        state.whiteValue = 0;
+    }
+    // Auto-switch to static mode if setting RGB color while in rainbow mode
+    if (state.mode == LedMode::RAINBOW) {
+        state.mode = LedMode::STATIC;
+    }
     if (state.powerOn && state.mode == LedMode::STATIC) {
         updateStatic();
     }
@@ -115,6 +138,10 @@ void LedControl::setMode(LedMode mode) {
     state.mode = mode;
     state.rainbowOffset = 0;
     state.lastRainbowUpdate = 0;
+    // Auto-set white to 0 when switching to rainbow mode
+    if (mode == LedMode::RAINBOW) {
+        state.whiteValue = 0;
+    }
 }
 
 void LedControl::setRainbowSpeed(uint8_t speed) {
@@ -276,19 +303,88 @@ void LedControl::updateStatic() {
     if (!strip) return;
     
     // Combine RGB and White channels
-    // For SK6812 RGBW: color order is GRBW
+    // Adafruit NeoPixel Color() takes (r, g, b, w) and reorders based on pixel type
+    // For NEO_GRBW, it outputs G, R, B, W
     uint8_t r = (state.rgbColor >> 16) & 0xFF;
     uint8_t g = (state.rgbColor >> 8) & 0xFF;
     uint8_t b = state.rgbColor & 0xFF;
     uint8_t w = state.whiteValue;
     
-    uint32_t color = strip->Color(g, r, b, w);  // GRBW order
+    uint32_t color = strip->Color(r, g, b, w);  // Library handles GRBW reordering
     color = applyBrightness(color);
     
     for (uint16_t i = 0; i < LED_COUNT; i++) {
         strip->setPixelColor(i, color);
     }
     strip->show();
+}
+
+// HSV to RGB conversion (standard spectrum, like FastLED's hsv2rgb_spectrum / fill_rainbow)
+// Hue: 0-255, Sat: 0-255, Val: 0-255
+// Returns packed 0xRRGGBB
+static uint32_t hsv2rgb_spectrum(uint8_t hue, uint8_t sat, uint8_t val) {
+    // Standard HSV color wheel: 6 equal sections of 256/6 ≈ 42.66 values each
+    // Section 0: Red -> Yellow (0-42)
+    // Section 1: Yellow -> Green (43-85)
+    // Section 2: Green -> Cyan (86-128)
+    // Section 3: Cyan -> Blue (129-170)
+    // Section 4: Blue -> Magenta (171-213)
+    // Section 5: Magenta -> Red (214-255)
+    
+    uint8_t section = hue / 43;  // 0-5 (256/6 ≈ 42.66, so 43 per section)
+    uint8_t offset = (hue % 43) * 6;  // Scale to 0-255 within section
+    
+    uint8_t r = 0, g = 0, b = 0;
+    
+    switch (section) {
+        case 0:  // Red -> Yellow
+            r = 255;
+            g = offset;
+            b = 0;
+            break;
+        case 1:  // Yellow -> Green
+            r = 255 - offset;
+            g = 255;
+            b = 0;
+            break;
+        case 2:  // Green -> Cyan
+            r = 0;
+            g = 255;
+            b = offset;
+            break;
+        case 3:  // Cyan -> Blue
+            r = 0;
+            g = 255 - offset;
+            b = 255;
+            break;
+        case 4:  // Blue -> Magenta
+            r = offset;
+            g = 0;
+            b = 255;
+            break;
+        case 5:  // Magenta -> Red
+            r = 255;
+            g = 0;
+            b = 255 - offset;
+            break;
+    }
+    
+    // Apply saturation
+    if (sat != 255) {
+        uint8_t invsat = 255 - sat;
+        r = (r * sat + invsat * 255) >> 8;
+        g = (g * sat + invsat * 255) >> 8;
+        b = (b * sat + invsat * 255) >> 8;
+    }
+    
+    // Apply value (brightness)
+    if (val != 255) {
+        r = (r * val) >> 8;
+        g = (g * val) >> 8;
+        b = (b * val) >> 8;
+    }
+    
+    return ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
 }
 
 void LedControl::updateRainbow() {
@@ -300,12 +396,22 @@ void LedControl::updateRainbow() {
     
     if (now - state.lastRainbowUpdate >= updateInterval) {
         state.lastRainbowUpdate = now;
-        state.rainbowOffset = (state.rainbowOffset + 1) % (LED_COUNT * 4);
+        // Increment hue offset (0-255 for full color wheel)
+        state.rainbowOffset = (state.rainbowOffset + 1) & 0xFF;
+        
+        // Calculate hue step per LED for full rainbow across strip
+        // 256 hues / LED_COUNT = step per LED
+        uint8_t hueStep = 256 / LED_COUNT;
+        if (hueStep == 0) hueStep = 1;
         
         for (uint16_t i = 0; i < LED_COUNT; i++) {
-            uint16_t pixelHue = (state.rainbowOffset + i * 4) % (LED_COUNT * 4);
-            uint32_t color = wheel(pixelHue);
-            // Apply white channel as base
+            // Each LED gets a different hue, offset by animation
+            uint8_t pixelHue = (state.rainbowOffset + i * hueStep) & 0xFF;
+            
+            // Full saturation, full value for rainbow
+            uint32_t color = hsv2rgb_spectrum(pixelHue, 255, 255);
+            
+            // Apply white channel as base (mix with white)
             uint8_t w = state.whiteValue;
             uint8_t r = (color >> 16) & 0xFF;
             uint8_t g = (color >> 8) & 0xFF;
@@ -318,7 +424,7 @@ void LedControl::updateRainbow() {
                 b = (b * (255 - w) + 255 * w) / 255;
             }
             
-            uint32_t mixedColor = strip->Color(g, r, b, w);
+            uint32_t mixedColor = strip->Color(r, g, b, w);  // Library handles GRBW reordering
             mixedColor = applyBrightness(mixedColor);
             strip->setPixelColor(i, mixedColor);
         }
@@ -339,38 +445,4 @@ uint32_t LedControl::applyBrightness(uint32_t color) const {
     // Brightness is already applied via strip->setBrightness()
     // This is kept for potential per-pixel brightness adjustments
     return color;
-}
-
-uint32_t LedControl::wheel(uint16_t pos) const {
-    // Input 0 to LED_COUNT*4, output RGB color
-    pos = pos % (LED_COUNT * 4);
-    uint16_t segment = pos / LED_COUNT;
-    uint16_t offset = pos % LED_COUNT;
-    
-    uint8_t r = 0, g = 0, b = 0;
-    
-    switch (segment) {
-        case 0: // Red to Yellow
-            r = 255;
-            g = map(offset, 0, LED_COUNT - 1, 0, 255);
-            b = 0;
-            break;
-        case 1: // Yellow to Green
-            r = map(offset, 0, LED_COUNT - 1, 255, 0);
-            g = 255;
-            b = 0;
-            break;
-        case 2: // Green to Cyan
-            r = 0;
-            g = 255;
-            b = map(offset, 0, LED_COUNT - 1, 0, 255);
-            break;
-        case 3: // Cyan to Blue
-            r = 0;
-            g = map(offset, 0, LED_COUNT - 1, 255, 0);
-            b = 255;
-            break;
-    }
-    
-    return ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
 }

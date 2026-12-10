@@ -106,11 +106,11 @@ void WebServerControl::handleNotFound() {
 const char* WebServerControl::getHtmlPage() {
     return R"HTML(
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Bande LED SK6812 RGBW</title>
+    <title>Office Ceiling RGBW LED Strip</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #1a1a2e; color: #eee; min-height: 100vh; padding: 20px; }
@@ -155,18 +155,18 @@ const char* WebServerControl::getHtmlPage() {
 </head>
 <body>
     <div class="container">
-        <h1>🎨 Bande LED SK6812 RGBW</h1>
+        <h1>🎨 Office Ceiling RGBW LED Strip</h1>
         
         <div class="card">
-            <h2>💡 Alimentation</h2>
+            <h2>💡 Power</h2>
             <div class="toggle">
                 <input type="checkbox" id="powerToggle" checked>
-                <label for="powerToggle">Marche / Arrêt</label>
+                <label for="powerToggle">On / Off</label>
             </div>
         </div>
         
         <div class="card">
-            <h2>☀️ Luminosité globale</h2>
+            <h2>☀️ Brightness</h2>
             <div class="control-group">
                 <input type="range" id="brightness" min="0" max="100" value="50">
                 <span><span class="value-display" id="brightnessVal">50</span>%</span>
@@ -174,7 +174,7 @@ const char* WebServerControl::getHtmlPage() {
         </div>
         
         <div class="card">
-            <h2>⚪ Canal Blanc (W)</h2>
+            <h2>⚪ White Channel (W)</h2>
             <div class="control-group">
                 <input type="range" id="white" min="0" max="255" value="255">
                 <span><span class="value-display" id="whiteVal">255</span>/255</span>
@@ -182,31 +182,31 @@ const char* WebServerControl::getHtmlPage() {
         </div>
         
         <div class="card">
-            <h2>🌈 Couleur RGB (Mode Statique)</h2>
+            <h2>🌈 RGB Color (Static Mode)</h2>
             <div class="color-picker-wrapper">
                 <input type="color" id="colorPicker" value="#000000">
                 <span id="colorHex">#000000</span>
             </div>
             <div class="btn-group" style="margin-top: 12px;">
-                <button class="btn btn-primary" id="btnWhite">Blanc pur (W seul)</button>
+                <button class="btn btn-primary" id="btnWhite">Pure White (W only)</button>
             </div>
         </div>
         
         <div class="card">
-            <h2>⚙️ Mode d'animation</h2>
+            <h2>⚙️ Animation Mode</h2>
             <div class="control-group">
                 <select id="modeSelect" style="width: 100%; padding: 12px; background: #0f3460; border: none; border-radius: 8px; color: #eee; font-size: 1rem;">
-                    <option value="static">Statique</option>
-                    <option value="rainbow">Arc-en-ciel chenillard</option>
+                    <option value="static">Static</option>
+                    <option value="rainbow">Rainbow Chase</option>
                 </select>
             </div>
             <div class="control-group" id="speedGroup">
-                <label>Vitesse du chenillard <span class="value-display" id="speedVal">20</span>/100</label>
+                <label>Chase Speed <span class="value-display" id="speedVal">20</span>/100</label>
                 <input type="range" id="speed" min="1" max="100" value="20">
             </div>
         </div>
         
-        <div class="status disconnected" id="status">Déconnecté</div>
+        <div class="status disconnected" id="status">Disconnected</div>
     </div>
 
     <script>
@@ -324,7 +324,7 @@ const char* WebServerControl::getHtmlPage() {
             elements.speedVal.textContent = state.speed;
             
             // Status
-            elements.status.textContent = 'Connecté';
+            elements.status.textContent = 'Connected';
             elements.status.className = 'status connected';
         }
         
@@ -334,14 +334,14 @@ const char* WebServerControl::getHtmlPage() {
                 if (response.ok) {
                     const state = await response.json();
                     updateUI(state);
-                    elements.status.textContent = 'Connecté';
+                    elements.status.textContent = 'Connected';
                     elements.status.className = 'status connected';
                 } else {
                     throw new Error('HTTP ' + response.status);
                 }
             } catch (error) {
                 console.error('Fetch state error:', error);
-                elements.status.textContent = 'Déconnecté - ' + error.message;
+                elements.status.textContent = 'Disconnected - ' + error.message;
                 elements.status.className = 'status disconnected';
             }
         }
@@ -365,7 +365,7 @@ const char* WebServerControl::getHtmlPage() {
                 }
             } catch (error) {
                 console.error('Send command error:', error);
-                elements.status.textContent = 'Erreur - ' + error.message;
+                elements.status.textContent = 'Error - ' + error.message;
                 elements.status.className = 'status disconnected';
             }
         }

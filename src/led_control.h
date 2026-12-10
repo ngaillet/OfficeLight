@@ -78,7 +78,6 @@ private:
     void updateRainbow();
     void showColor(uint32_t color);
     uint32_t applyBrightness(uint32_t color) const;
-    uint32_t wheel(uint16_t pos) const;
     
     // Validation helpers
     static uint8_t clampBrightness(uint8_t value) { return min(value, (uint8_t)100); }
