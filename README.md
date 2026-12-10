@@ -2,6 +2,14 @@
 
 Contrôleur de bande LED SK6812 RGBW (60 LEDs) pour NodeMCU ESP8266 (ESP-12E) avec interface web et MQTT.
 
+## 🎬 Démo
+
+### Vidéo de démonstration
+![Demo](src/Demo.mov)
+
+### Interface Web
+![Interface Web](src/ScreenShot.png)
+
 ## 📋 Fonctionnalités
 
 - **Démarrage immédiat** : Blanc sur canal W dès la mise sous tension (sans attendre WiFi/MQTT)
